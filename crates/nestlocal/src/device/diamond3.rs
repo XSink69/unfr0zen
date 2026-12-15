@@ -27,6 +27,7 @@ pub static DEVICE: Device = Device {
     backplate_uart: Some("/dev/ttymxc5"),
     light: true,
     proximity: false,
+    backlight: None,
 };
 
 pub const RADIO: Radio = Radio {

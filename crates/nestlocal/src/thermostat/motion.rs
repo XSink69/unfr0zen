@@ -58,6 +58,8 @@ impl Motion {
         if last.is_some_and(|at| at.elapsed() < SPACING) {
             return Ok(false);
         }
+        // It lights the screen: not someone the unit saw, for live motion.
+        crate::thermostat::wake::requested();
         (self.inject)(self.uart, &frame(MSG_PIR, &payload(PATTERN))).map_err(|e| format!("{}: {e}", self.uart))?;
         *last = Some(Instant::now());
         logf!("motion: reported to nlclient");

@@ -76,6 +76,8 @@
 //   62  cooling band            Analog Output, °C (as 60, with cooling): above the setpoint, before cooling runs
 //                               again; writing it turns 63 off
 //   63  cooling band auto       Binary Output (as 62)
+//   64  live motion             Binary Input (gen 2): the screen lit for someone the unit saw, until it goes
+//                               dark again
 //   101-240  paired sensors     each paired Nest Temperature Sensor, on 100 + its slot in the sensor
 //                               selection: Basic (its name as LocationDescription, its serial number),
 //                               Power Configuration's battery percentage and Temperature Measurement
@@ -268,6 +270,7 @@ const STATES = {
   cool_stage_2: 38,
   cool_stage_3: 39,
   approach: 59,
+  live_motion: 64,
 };
 // Label, Home Assistant metadata (a name beside a device class, which
 // Home Assistant would name it after otherwise), description.
@@ -292,6 +295,11 @@ const STATE_LABELS = {
     "Approach",
     { deviceClass: "occupancy", name: "Approach" },
     "Someone close to the thermostat in the last 15 minutes",
+  ],
+  live_motion: [
+    "Live motion",
+    { deviceClass: "motion", name: "Live motion" },
+    "The screen lit for someone the thermostat saw, until it goes dark again",
   ],
   ...Object.fromEntries(
     Object.entries({

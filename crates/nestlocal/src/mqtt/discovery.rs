@@ -282,6 +282,9 @@ impl Bridge {
         if proximity {
             binary("approach", "Approach", "occupancy", Fields::new());
         }
+        if crate::device::current().backlight.is_some() {
+            binary("live_motion", "Live motion", "motion", Fields::new());
+        }
         binary("external_power", "External power", "plug", fields! {"entity_category" => "diagnostic"});
         binary("preconditioning_active", "Early-On active", "", fields! {"icon" => "mdi:clock-fast"});
         binary("sunlight_correction_active", "Sunblock active", "", fields! {"icon" => "mdi:weather-sunny"});

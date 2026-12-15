@@ -200,6 +200,8 @@ const LOCK_HIGH_ENDPOINT: u8 = 55;
 const MOTION_ENDPOINT: u8 = 57;
 const LIGHT_ENDPOINT: u8 = 58;
 const APPROACH_ENDPOINT: u8 = 59;
+/// Live motion (thermostat/wake.rs), where the backlight is read.
+const LIVE_MOTION_ENDPOINT: u8 = 64;
 const HEAT_BAND_ENDPOINT: u8 = 60;
 const COOL_BAND_ENDPOINT: u8 = 62;
 /// The paired sensor in slot N of the sensor selection is on endpoint
@@ -514,6 +516,9 @@ impl Nest {
         }
         if crate::device::current().proximity {
             endpoints.push(Endpoint { id: APPROACH_ENDPOINT, device: SIMPLE_SENSOR, clusters: vec![BINARY_INPUT] });
+        }
+        if crate::device::current().backlight.is_some() {
+            endpoints.push(Endpoint { id: LIVE_MOTION_ENDPOINT, device: SIMPLE_SENSOR, clusters: vec![BINARY_INPUT] });
         }
         Nest {
             bridge,
@@ -1160,6 +1165,9 @@ impl Nest {
     fn state(&self, endpoint: u8) -> Option<(&'static str, bool)> {
         if endpoint == APPROACH_ENDPOINT {
             return Some(("Approach", self.bridge.occupancy.seen().approached));
+        }
+        if endpoint == LIVE_MOTION_ENDPOINT {
+            return Some(("Live motion", self.bridge.occupancy.seen().live));
         }
         let v = self.view();
         if let Some(&(key, _, name, _)) = endpoint.checked_sub(STAGE_ENDPOINTS).and_then(|i| stages().nth(i as usize)) {

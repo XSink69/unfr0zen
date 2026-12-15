@@ -662,6 +662,9 @@ impl Bridge {
             shown.insert("approach".into(), sensed.approached.into());
             shown.insert("last_approach".into(), time(sensed.last_approach));
         }
+        if crate::device::current().backlight.is_some() {
+            shown.insert("live_motion".into(), sensed.live.into());
+        }
         if crate::device::current().light {
             let lux = sensed.light.and_then(|reading| crate::thermostat::light::lux(dev, reading));
             shown.insert("illuminance".into(), lux.map_or(Value::Null, |lux| ((lux * 100.0).round() / 100.0).into()));

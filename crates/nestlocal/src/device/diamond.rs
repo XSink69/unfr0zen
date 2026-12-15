@@ -13,4 +13,5 @@ pub static DEVICE: Device = Device {
     backplate_uart: Some("/dev/ttyO2"),
     light: false,
     proximity: true,
+    backlight: None,
 };

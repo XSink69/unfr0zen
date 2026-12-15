@@ -125,6 +125,10 @@ pub struct Device {
     /// Whether it has a proximity sensor, as its product.config's
     /// hasproximitysensor says: the gen 1 alone.
     pub proximity: bool,
+    /// The backlight's actual_brightness, which goes from 0 to lit as the
+    /// screen wakes: live motion where nothing else lit it
+    /// (thermostat/wake.rs). None where that is not read.
+    pub backlight: Option<&'static str>,
 }
 
 impl Device {

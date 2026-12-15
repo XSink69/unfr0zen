@@ -377,6 +377,9 @@ async fn run(config: flags::Config) {
         if let Some(uart) = device::current().backplate_uart {
             let _ = bridge.motion.set(Arc::new(motion::Motion::new(uart)));
         }
+        if let Some(backlight) = device::current().backlight {
+            thermostat::wake::watch(bridge.occupancy.clone(), backlight);
+        }
         brightness::watch(bridge.brightness.clone());
         if config.maintenance_band {
             bridge.band.offer();

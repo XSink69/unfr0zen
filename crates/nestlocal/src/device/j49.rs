@@ -32,4 +32,5 @@ pub static DEVICE: Device = Device {
     backplate_uart: Some("/dev/ttyO2"),
     light: false,
     proximity: false,
+    backlight: Some("/sys/class/backlight/3-0036/actual_brightness"),
 };

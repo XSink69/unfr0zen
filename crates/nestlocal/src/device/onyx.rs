@@ -80,6 +80,7 @@ pub static DEVICE: Device = Device {
     backplate_uart: Some("/dev/ttymxc2"),
     light: true,
     proximity: false,
+    backlight: None,
 };
 
 #[cfg(test)]

@@ -841,6 +841,8 @@ impl Bridge {
                 if self.store.get(&key).is_none() {
                     return Err(format!("no {key} bucket yet"));
                 }
+                // Not someone seen, for live motion.
+                crate::thermostat::wake::requested();
                 // The request first: nlclient takes it as it commits.
                 if let Err(e) = crate::nlclient::settings_ui::request_wake() {
                     logf!("display wake: {e}");

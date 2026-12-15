@@ -49,6 +49,8 @@ pub struct Seen {
     pub last_approach: Option<i64>,
     /// The light sensor's reading (light.rs).
     pub light: Option<u32>,
+    /// Someone seen lit the screen, and it is still lit (wake.rs).
+    pub live: bool,
 }
 
 /// One line's reading, at its bucketTime (seconds since 1970).
@@ -65,6 +67,8 @@ pub struct Occupancy {
     approach: Mutex<Option<i64>>,
     /// The latest bucket's light: its bucketTime and reading.
     light: Mutex<Option<(i64, u32)>>,
+    /// Whether the screen is lit for someone seen (wake.rs).
+    live: Mutex<bool>,
     /// Each buffer type's column names, from its schema line.
     columns: Mutex<HashMap<String, Vec<String>>>,
     /// What the watchers were last told.
@@ -93,6 +97,7 @@ impl Occupancy {
             last_motion,
             last_approach,
             light: self.light.lock().unwrap().map(|(_, reading)| reading),
+            live: *self.live.lock().unwrap(),
         }
     }
 
@@ -107,6 +112,27 @@ impl Occupancy {
     pub fn sensed(&self, approach: Option<i64>, light: Option<u32>) {
         *self.approach.lock().unwrap() = approach;
         *self.light.lock().unwrap() = light.map(|l| (0, l));
+    }
+
+    /// The screen lit for someone seen, at now (wake.rs): live motion, and
+    /// motion, so the unit is occupied from now rather than once nlclient
+    /// logs it.
+    pub fn woke_for_someone(&self, now: i64) {
+        *self.live.lock().unwrap() = true;
+        {
+            let mut motion = self.motion.lock().unwrap();
+            if motion.is_none_or(|m| now > m) {
+                *motion = Some(now);
+            }
+        }
+        self.update(now);
+    }
+
+    /// The screen went dark, or lit for something other than someone seen:
+    /// no live motion.
+    pub fn no_one_live(&self, now: i64) {
+        *self.live.lock().unwrap() = false;
+        self.update(now);
     }
 
     /// Calls f whenever what the sensors show changes: occupied or
