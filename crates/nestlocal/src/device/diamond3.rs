@@ -28,7 +28,7 @@ pub static DEVICE: Device = Device {
     light: true,
     proximity: false,
     backlight: None,
-    near_pir: false,
+    backplate_tap: false,
 };
 
 pub const RADIO: Radio = Radio {

@@ -28,6 +28,9 @@ use crate::logf;
 const MSG_PIR: u16 = 5;
 /// Two bitmaps the backplate sends for a walk past the unit.
 const PATTERN: [u16; 2] = [0x7800, 0x0fff];
+/// PATTERN as the frame carries it, which backplate.rs tells from the
+/// backplate's own.
+pub(crate) const PATTERN_BYTES: [u8; 4] = [0x00, 0x78, 0xff, 0x0f];
 /// The backplate reports motion every 10 s at most; reports closer together
 /// are taken, and dropped.
 pub const SPACING: Duration = Duration::from_secs(10);
@@ -60,6 +63,7 @@ impl Motion {
         }
         // It lights the screen: not someone the unit saw, for live motion.
         crate::thermostat::wake::requested();
+        crate::thermostat::backplate::injected();
         (self.inject)(self.uart, &frame(MSG_PIR, &payload(PATTERN))).map_err(|e| format!("{}: {e}", self.uart))?;
         *last = Some(Instant::now());
         logf!("motion: reported to nlclient");
@@ -141,6 +145,11 @@ mod tests {
             frame(MSG_PIR, &payload(PATTERN)),
             [0xd5, 0xaa, 0x96, 0x05, 0x00, 0x04, 0x00, 0x00, 0x78, 0xff, 0x0f, 0xa6, 0xcd]
         );
+    }
+
+    #[test]
+    fn the_pattern_bytes_are_the_frames_payload() {
+        assert_eq!(payload(PATTERN), PATTERN_BYTES);
     }
 
     #[test]

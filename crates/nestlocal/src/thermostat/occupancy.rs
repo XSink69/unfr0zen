@@ -53,11 +53,16 @@ pub struct Seen {
     pub light: Option<u32>,
     /// Someone seen lit the screen, and it is still lit (wake.rs).
     pub live: bool,
-    /// Someone within reach of the near PIR, as of the last level (near.rs).
+    /// Someone within reach of the near PIR, as of the last level (backplate.rs).
     pub near: bool,
-    /// The near PIR's latest level, the peak of its hold (near.rs); none
+    /// The near PIR's latest level, the peak of its hold (backplate.rs); none
     /// while it is not read.
     pub near_level: Option<u16>,
+    /// The far PIR's last report had motion (backplate.rs).
+    pub far: bool,
+    /// The backplate's light level, raw, with the screen dark
+    /// (backplate.rs); none until one is read.
+    pub light_level: Option<u16>,
 }
 
 /// One line's reading, at its bucketTime (seconds since 1970).
@@ -76,8 +81,11 @@ pub struct Occupancy {
     light: Mutex<Option<(i64, u32)>>,
     /// Whether the screen is lit for someone seen (wake.rs).
     live: Mutex<bool>,
-    /// Near motion and the near PIR's level (near.rs).
+    /// Near motion and the near PIR's level (backplate.rs).
     near: Mutex<(bool, Option<u16>)>,
+    /// Far motion and the light level (backplate.rs).
+    far: Mutex<bool>,
+    light_level: Mutex<Option<u16>>,
     /// Each buffer type's column names, from its schema line.
     columns: Mutex<HashMap<String, Vec<String>>>,
     /// What the watchers were last told.
@@ -110,6 +118,8 @@ impl Occupancy {
             live: *self.live.lock().unwrap(),
             near,
             near_level,
+            far: *self.far.lock().unwrap(),
+            light_level: *self.light_level.lock().unwrap(),
         }
     }
 
@@ -147,7 +157,7 @@ impl Occupancy {
         self.update(now);
     }
 
-    /// The near PIR's level, at now (near.rs): whether someone is within
+    /// The near PIR's level, at now (backplate.rs): whether someone is within
     /// reach, and the level. Someone coming within reach is motion, so the
     /// unit is occupied from now rather than once nlclient logs it.
     pub fn near(&self, near: bool, level: u16, now: i64) {
@@ -166,9 +176,30 @@ impl Occupancy {
         self.update(now);
     }
 
-    /// The near PIR is no longer read: no near motion, and no level.
-    pub fn near_lost(&self, now: i64) {
+    /// The far PIR's report, at now (backplate.rs). Motion in it is motion,
+    /// so the unit is occupied from now rather than once nlclient logs it.
+    pub fn far(&self, motion: bool, now: i64) {
+        *self.far.lock().unwrap() = motion;
+        if motion {
+            let mut last = self.motion.lock().unwrap();
+            if last.is_none_or(|m| now > m) {
+                *last = Some(now);
+            }
+        }
+        self.update(now);
+    }
+
+    /// The backplate's light level, at now (backplate.rs).
+    pub fn light_level(&self, level: u16, now: i64) {
+        *self.light_level.lock().unwrap() = Some(level);
+        self.update(now);
+    }
+
+    /// The backplate is no longer read: no near or far motion, and no near
+    /// level. The light level stays the last one read.
+    pub fn backplate_lost(&self, now: i64) {
         *self.near.lock().unwrap() = (false, None);
+        *self.far.lock().unwrap() = false;
         self.update(now);
     }
 
@@ -209,9 +240,12 @@ impl Occupancy {
         let seen = self.seen_at(now);
         let changed = {
             let mut shown = self.shown.lock().unwrap();
-            let changed = Seen { light: shown.light, near_level: shown.near_level, ..seen } != *shown
-                || light_moved(shown.light, seen.light)
-                || level_moved(shown.near_level, seen.near_level);
+            let changed =
+                Seen { light: shown.light, near_level: shown.near_level, light_level: shown.light_level, ..seen }
+                    != *shown
+                    || light_moved(shown.light, seen.light)
+                    || level_moved(shown.near_level, seen.near_level)
+                    || light_moved(shown.light_level.map(u32::from), seen.light_level.map(u32::from));
             if changed {
                 *shown = seen;
             }
@@ -484,9 +518,33 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 2);
         o.near(true, 59, t + 3);
         assert_eq!(o.seen_at(t + 3).last_motion, Some(t + 2), "still near is not new motion");
-        o.near_lost(t + 4);
+        o.backplate_lost(t + 4);
         assert_eq!((o.seen_at(t + 4).near, o.seen_at(t + 4).near_level), (false, None));
         assert_eq!(calls.load(Ordering::SeqCst), 3);
+    }
+
+    #[test]
+    fn far_motion_is_motion_and_the_light_level_is_told_past_a_tenth() {
+        let o = Occupancy::default();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let c = calls.clone();
+        o.on_change(move || {
+            c.fetch_add(1, Ordering::SeqCst);
+        });
+        let t = 1_794_271_245;
+        o.far(true, t);
+        let seen = o.seen_at(t);
+        assert!(seen.far && seen.occupied && seen.last_motion == Some(t));
+        o.far(false, t + 8);
+        assert!(!o.seen_at(t + 8).far && o.seen_at(t + 8).occupied, "occupied for the hold");
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        o.light_level(400, t + 9);
+        o.light_level(420, t + 10);
+        assert_eq!(calls.load(Ordering::SeqCst), 3, "a twentieth more is not told");
+        o.light_level(300, t + 11);
+        assert_eq!((calls.load(Ordering::SeqCst), o.seen_at(t + 11).light_level), (4, Some(300)));
+        o.backplate_lost(t + 12);
+        assert_eq!(o.seen_at(t + 12).light_level, Some(300), "the last light stays");
     }
 
     #[test]

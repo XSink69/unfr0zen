@@ -1,15 +1,24 @@
-//! Near motion: the gen 2's near PIR, live. The backplate sends nlclient the
-//! near PIR's level about once a second over the UART nlclient owns, as
-//! frame type 7 (motion.rs gives the framing): a u16 that rests at 0 to 5
-//! and climbs to tens as someone comes within reach of the unit. Nest's own
-//! threshold for it is 15 (the event log's BufferedNearPir).
-//!
+//! The gen 2's backplate sensors, live: what the backplate sends nlclient
+//! over the UART nlclient owns, in frames (motion.rs gives the framing).
 //! bptap.ko (platform/j49/bptap), which nestlocal carries and loads, copies
-//! what the backplate sends to /dev/backplate-rx without changing it. A
-//! level over the threshold, the device bucket's NEAR_THRESHOLD (default
-//! DEFAULT_THRESHOLD), is near motion; it stays near motion until HOLD after
-//! the last level over it. The level reported is the highest of the last
-//! HOLD, so a one-second peak is not missed.
+//! it to /dev/backplate-rx without changing it. Of its frames:
+//!
+//! - Type 7, about once a second: the near PIR's level, a u16 that rests at
+//!   0 to 5 and climbs to tens as someone comes within reach of the unit.
+//!   Nest's own threshold for it is 15 (the event log's BufferedNearPir). A
+//!   level over the threshold, the device bucket's NEAR_THRESHOLD (default
+//!   DEFAULT_THRESHOLD), is near motion; it stays near motion until HOLD
+//!   after the last level over it. The level reported is the highest of the
+//!   last HOLD, so a one-second peak is not missed.
+//! - Type 5, every 4 to 12 seconds: the far PIR, two u16 bitmaps of the
+//!   samples since the last that crossed its threshold. Far motion is the
+//!   last one having any. The frames motion.rs puts in the receive queue
+//!   show here too; one matching its pattern within INJECTED of it is not
+//!   taken.
+//! - Type 10, about once a second: the ambient light, two u16 channels of the
+//!   backplate's TSL2571; the first is the light level. The screen's own
+//!   glow shows in it, so readings while the backlight is lit, and GLOW after
+//!   it goes dark, are not taken.
 
 use std::collections::VecDeque;
 use std::io::Read;
@@ -28,8 +37,37 @@ pub const DEFAULT_THRESHOLD: u16 = 15;
 pub const THRESHOLDS: RangeInclusive<u16> = 1..=1000;
 /// How long near motion and the level's peak last after a reading, ms.
 pub const HOLD: i64 = 5000;
-/// The near PIR's frame type, as the backplate sends it.
+/// The frame types, as the backplate sends them.
 const MSG_NEAR_PIR: u16 = 7;
+const MSG_FAR_PIR: u16 = 5;
+const MSG_LIGHT: u16 = 10;
+/// How long after motion.rs put a frame in the queue a frame like it is
+/// that one, ms.
+const INJECTED: i64 = 2000;
+/// How long after the screen goes dark the light still shows its glow, ms.
+const GLOW: i64 = 2000;
+
+static INJECTED_AT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(i64::MIN / 2);
+
+/// Notes that motion.rs is putting a far PIR frame in the receive queue, so
+/// that it is not taken for the backplate's.
+pub fn injected() {
+    INJECTED_AT.store(chrono::Utc::now().timestamp_millis(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether a far PIR frame's bitmaps show motion: not nestlocal's own frame.
+pub fn far_motion(payload: &[u8], now: i64, injected: i64) -> bool {
+    let own = payload == crate::thermostat::motion::PATTERN_BYTES && now - injected <= INJECTED;
+    !own && payload.iter().any(|&b| b != 0)
+}
+
+/// The light level of a light frame, unless the screen's glow is in it:
+/// `dark_since` is when the backlight was last seen dark after being lit, ms,
+/// or None while it is lit.
+pub fn light_level(payload: &[u8], now: i64, dark_since: Option<i64>) -> Option<u16> {
+    let level = u16::from_le_bytes([*payload.first()?, *payload.get(1)?]);
+    dark_since.filter(|&t| now - t >= GLOW).map(|_| level)
+}
 /// What bptap.ko names the copy of what the backplate sends.
 const DEVICE: &str = "backplate-rx";
 const RETRY: Duration = Duration::from_secs(30);
@@ -128,20 +166,47 @@ impl Tracker {
     }
 }
 
+/// Whether the screen is lit, by the backlight's level, and since when it
+/// is dark, ms.
+struct Screen {
+    backlight: Option<&'static str>,
+    dark_since: Option<i64>,
+}
+
+impl Screen {
+    /// When the screen went dark, as of now; None while it is lit.
+    fn dark_since(&mut self, now: i64) -> Option<i64> {
+        let lit = self
+            .backlight
+            .and_then(|path| std::fs::read_to_string(path).ok())
+            .and_then(|t| t.trim().parse::<u32>().ok())
+            .is_some_and(|level| level > 0);
+        if lit {
+            self.dark_since = None;
+        } else if self.dark_since.is_none() {
+            self.dark_since = Some(now);
+        }
+        self.dark_since
+    }
+}
+
 /// Loads bptap.ko, unless it is loaded, and reads what the backplate sends
-/// on a thread of its own, telling `occupancy` of near motion. The threshold
-/// is the device bucket's, read as each level comes.
+/// on a thread of its own, telling `occupancy` of near and far motion and
+/// the light. The near threshold is the device bucket's, read as each level
+/// comes.
 pub fn watch(occupancy: Arc<Occupancy>, store: Arc<Store>, serial: String) {
-    let spawned = std::thread::Builder::new().name("near-pir".into()).spawn(move || {
+    let spawned = std::thread::Builder::new().name("backplate".into()).spawn(move || {
         let key = format!("device.{serial}");
         let mut failed = None;
         loop {
             match open() {
                 Ok(mut tap) => {
-                    logf!("near motion: reading the backplate through bptap.ko");
+                    logf!("backplate: reading it through bptap.ko");
                     failed = None;
                     let mut frames = Frames::default();
                     let mut tracker = Tracker::default();
+                    // Dark from the start: the first reading sets it.
+                    let mut screen = Screen { backlight: crate::device::current().backlight, dark_since: Some(0) };
                     let mut buffer = [0u8; 512];
                     loop {
                         let n = match tap.read(&mut buffer) {
@@ -149,35 +214,46 @@ pub fn watch(occupancy: Arc<Occupancy>, store: Arc<Store>, serial: String) {
                             Ok(n) => n,
                             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
                             Err(e) => {
-                                logf!("near motion: {e}");
+                                logf!("backplate: {e}");
                                 break;
                             }
                         };
                         for (kind, payload) in frames.push(&buffer[..n]) {
-                            if kind != MSG_NEAR_PIR || payload.len() < 2 {
-                                continue;
-                            }
-                            let level = u16::from_le_bytes([payload[0], payload[1]]);
-                            let dev = store.get(&key).map(|o| o.value).unwrap_or_default();
                             let now = chrono::Utc::now().timestamp_millis();
-                            let reading = tracker.level(level, now, threshold(&dev));
-                            occupancy.near(reading.near, reading.level, now / 1000);
+                            match kind {
+                                MSG_NEAR_PIR if payload.len() >= 2 => {
+                                    let level = u16::from_le_bytes([payload[0], payload[1]]);
+                                    let dev = store.get(&key).map(|o| o.value).unwrap_or_default();
+                                    let reading = tracker.level(level, now, threshold(&dev));
+                                    occupancy.near(reading.near, reading.level, now / 1000);
+                                }
+                                MSG_FAR_PIR => {
+                                    let injected = INJECTED_AT.load(std::sync::atomic::Ordering::Relaxed);
+                                    occupancy.far(far_motion(&payload, now, injected), now / 1000);
+                                }
+                                MSG_LIGHT => {
+                                    if let Some(level) = light_level(&payload, now, screen.dark_since(now)) {
+                                        occupancy.light_level(level, now / 1000);
+                                    }
+                                }
+                                _ => {}
+                            }
                         }
                     }
                 }
                 Err(e) => {
                     if failed.as_ref() != Some(&e) {
-                        logf!("near motion: {e}");
+                        logf!("backplate: {e}");
                         failed = Some(e);
                     }
                 }
             }
-            occupancy.near_lost(chrono::Utc::now().timestamp());
+            occupancy.backplate_lost(chrono::Utc::now().timestamp());
             std::thread::sleep(RETRY);
         }
     });
     if let Err(e) = spawned {
-        logf!("near motion: {e}");
+        logf!("backplate: {e}");
     }
 }
 
@@ -278,6 +354,24 @@ mod tests {
         assert_eq!(t.level(0, 3000, 15), Reading { near: true, level: 59 });
         assert_eq!(t.level(0, 7000, 15), Reading { near: true, level: 59 }, "the peak is HOLD old");
         assert_eq!(t.level(0, 7001, 15), Reading { near: false, level: 0 });
+    }
+
+    #[test]
+    fn far_motion_is_any_sample_but_in_nestlocals_own_frame() {
+        assert!(!far_motion(&[0, 0, 0, 0], 0, -10_000));
+        assert!(far_motion(&[0x00, 0x40, 0x00, 0x00], 0, -10_000));
+        let own = crate::thermostat::motion::PATTERN_BYTES;
+        assert!(!far_motion(&own, 1000, 0), "just after nestlocal put it in the queue");
+        assert!(far_motion(&own, 1000 + INJECTED, 0), "long after: the backplate's");
+    }
+
+    #[test]
+    fn light_is_taken_only_once_the_screens_glow_is_gone() {
+        let frame = [0x0d, 0x02, 0x29, 0x00];
+        assert_eq!(light_level(&frame, 10_000, None), None, "lit");
+        assert_eq!(light_level(&frame, 10_000, Some(9_000)), None, "just dark");
+        assert_eq!(light_level(&frame, 10_000, Some(10_000 - GLOW)), Some(0x020d));
+        assert_eq!(light_level(&[0x0d], 10_000, Some(0)), None, "too short");
     }
 
     #[test]

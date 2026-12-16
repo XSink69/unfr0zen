@@ -202,11 +202,14 @@ const LIGHT_ENDPOINT: u8 = 58;
 const APPROACH_ENDPOINT: u8 = 59;
 /// Live motion (thermostat/wake.rs), where the backlight is read.
 const LIVE_MOTION_ENDPOINT: u8 = 64;
-/// The near PIR, live (thermostat/near.rs): near motion, its level, and the
+/// The near PIR, live (thermostat/backplate.rs): near motion, its level, and the
 /// threshold the level must pass.
 const NEAR_MOTION_ENDPOINT: u8 = 65;
 const NEAR_LEVEL_ENDPOINT: u8 = 66;
 const NEAR_THRESHOLD_ENDPOINT: u8 = 67;
+/// The far PIR and the light, live (thermostat/backplate.rs).
+const FAR_MOTION_ENDPOINT: u8 = 68;
+const LIGHT_LEVEL_ENDPOINT: u8 = 69;
 const HEAT_BAND_ENDPOINT: u8 = 60;
 const COOL_BAND_ENDPOINT: u8 = 62;
 /// The paired sensor in slot N of the sensor selection is on endpoint
@@ -525,7 +528,7 @@ impl Nest {
         if crate::device::current().backlight.is_some() {
             endpoints.push(Endpoint { id: LIVE_MOTION_ENDPOINT, device: SIMPLE_SENSOR, clusters: vec![BINARY_INPUT] });
         }
-        if crate::device::current().near_pir {
+        if crate::device::current().backplate_tap {
             endpoints.push(Endpoint { id: NEAR_MOTION_ENDPOINT, device: SIMPLE_SENSOR, clusters: vec![BINARY_INPUT] });
             endpoints.push(Endpoint { id: NEAR_LEVEL_ENDPOINT, device: SIMPLE_SENSOR, clusters: vec![ANALOG_INPUT] });
             endpoints.push(Endpoint {
@@ -533,6 +536,8 @@ impl Nest {
                 device: LEVEL_CONTROLLABLE_OUTPUT,
                 clusters: vec![ANALOG_OUTPUT],
             });
+            endpoints.push(Endpoint { id: FAR_MOTION_ENDPOINT, device: SIMPLE_SENSOR, clusters: vec![BINARY_INPUT] });
+            endpoints.push(Endpoint { id: LIGHT_LEVEL_ENDPOINT, device: SIMPLE_SENSOR, clusters: vec![ANALOG_INPUT] });
         }
         Nest {
             bridge,
@@ -1051,8 +1056,8 @@ impl Nest {
                 ("Heat Pump Balance", NO_UNITS, 0.0, 3.0, index as f64)
             }
             NEAR_THRESHOLD_ENDPOINT => {
-                let range = crate::thermostat::near::THRESHOLDS;
-                let threshold = crate::thermostat::near::threshold(&dev);
+                let range = crate::thermostat::backplate::THRESHOLDS;
+                let threshold = crate::thermostat::backplate::threshold(&dev);
                 ("Near threshold", NO_UNITS, *range.start() as f32, *range.end() as f32, f64::from(threshold))
             }
             _ => ("Target humidity", PERCENT, 10.0, 60.0, number(dev.get("target_humidity")).unwrap_or(35.0)),
@@ -1177,6 +1182,9 @@ impl Nest {
             NEAR_LEVEL_ENDPOINT => {
                 ("Near level", NO_UNITS, f64::from(self.bridge.occupancy.seen().near_level.unwrap_or(0)))
             }
+            LIGHT_LEVEL_ENDPOINT => {
+                ("Light level", NO_UNITS, f64::from(self.bridge.occupancy.seen().light_level.unwrap_or(0)))
+            }
             _ => (
                 "Filter runtime",
                 HOURS,
@@ -1203,6 +1211,9 @@ impl Nest {
         }
         if endpoint == NEAR_MOTION_ENDPOINT {
             return Some(("Near motion", self.bridge.occupancy.seen().near));
+        }
+        if endpoint == FAR_MOTION_ENDPOINT {
+            return Some(("Far motion", self.bridge.occupancy.seen().far));
         }
         let v = self.view();
         if let Some(&(key, _, name, _)) = endpoint.checked_sub(STAGE_ENDPOINTS).and_then(|i| stages().nth(i as usize)) {

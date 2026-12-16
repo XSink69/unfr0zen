@@ -81,6 +81,8 @@
 //   65  near motion             Binary Input (gen 2): the near PIR's level over 67 in the last 5 seconds
 //   66  near level              Analog Input (gen 2): the near PIR's level, the highest of the last 5 seconds
 //   67  near threshold          Analog Output (gen 2), 1-1000: the level that is near motion (default 15)
+//   68  far motion              Binary Input (gen 2): the far PIR's last report, every 4-12 seconds, had motion
+//   69  light level             Analog Input (gen 2): the backplate's raw light level, with the screen dark
 //   101-240  paired sensors     each paired Nest Temperature Sensor, on 100 + its slot in the sensor
 //                               selection: Basic (its name as LocationDescription, its serial number),
 //                               Power Configuration's battery percentage and Temperature Measurement
@@ -168,7 +170,7 @@ const OUTPUTS = {
   screen_brightness: 42,
   near_threshold: 67,
 };
-const INPUTS = { time_to_target: 5, filter_runtime: 6, near_level: 66 };
+const INPUTS = { time_to_target: 5, filter_runtime: 6, near_level: 66, light_level: 69 };
 const HOT_WATER_BOOST = 44;
 // Whole minutes, with zero stopping the boost.
 const HOT_WATER_BOOST_MAX_MINUTES = 120;
@@ -276,6 +278,7 @@ const STATES = {
   approach: 59,
   live_motion: 64,
   near_motion: 65,
+  far_motion: 68,
 };
 // Label, Home Assistant metadata (a name beside a device class, which
 // Home Assistant would name it after otherwise), description.
@@ -310,6 +313,11 @@ const STATE_LABELS = {
     "Near motion",
     { deviceClass: "motion", name: "Near motion" },
     "Someone within reach of the thermostat: its near sensor's level over the near threshold",
+  ],
+  far_motion: [
+    "Far motion",
+    { deviceClass: "motion", name: "Far motion" },
+    "Movement across the room: the far sensor's last report, every 4 to 12 seconds",
   ],
   ...Object.fromEntries(
     Object.entries({
@@ -924,6 +932,9 @@ const nest = {
       }
       if (msg.endpoint.ID === INPUTS.near_level) {
         return { near_level: Math.round(value) };
+      }
+      if (msg.endpoint.ID === INPUTS.light_level) {
+        return { light_level: Math.round(value) };
       }
     },
   },
@@ -1812,6 +1823,15 @@ const definition = {
           .withLabel("Near level")
           .withHomeAssistant({ icon: "mdi:motion-sensor" })
           .withDescription("The near sensor's level, the highest of the last 5 seconds: 0-5 at rest"),
+      );
+    }
+    if (has(device, INPUTS.light_level)) {
+      result.push(
+        e
+          .numeric("light_level", ea.STATE)
+          .withLabel("Light level")
+          .withHomeAssistant({ icon: "mdi:brightness-5" })
+          .withDescription("The backplate's raw light level, read while the screen is dark: higher is brighter"),
       );
     }
     if (has(device, OUTPUTS.near_threshold)) {

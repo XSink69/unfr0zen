@@ -181,8 +181,9 @@ impl Bridge {
         if crate::device::current().light {
             sensor(&mut add, "illuminance", "Illuminance", "lx", "illuminance", Fields::new());
         }
-        if crate::device::current().near_pir {
+        if crate::device::current().backplate_tap {
             sensor(&mut add, "near_level", "Near level", "", "", fields! {"icon" => "mdi:motion-sensor"});
+            sensor(&mut add, "light_level", "Light level", "", "", fields! {"icon" => "mdi:brightness-5"});
         }
         sensor(&mut add, "backplate_temperature", "Backplate temperature", "°C", "temperature", diag());
         if self.sensor.get().is_some() {
@@ -288,8 +289,9 @@ impl Bridge {
         if crate::device::current().backlight.is_some() {
             binary("live_motion", "Live motion", "motion", Fields::new());
         }
-        if crate::device::current().near_pir {
+        if crate::device::current().backplate_tap {
             binary("near_motion", "Near motion", "motion", Fields::new());
+            binary("far_motion", "Far motion", "motion", Fields::new());
         }
         binary("external_power", "External power", "plug", fields! {"entity_category" => "diagnostic"});
         binary("preconditioning_active", "Early-On active", "", fields! {"icon" => "mdi:clock-fast"});
@@ -632,7 +634,7 @@ impl Bridge {
             },
         );
         sw(&mut add, "screen_brightness_auto", "Screen brightness auto", "mdi:brightness-auto");
-        if crate::device::current().near_pir {
+        if crate::device::current().backplate_tap {
             add(
                 "number",
                 "near_threshold",
@@ -640,8 +642,8 @@ impl Bridge {
                 fields! {
                     "value_template" => tmpl("near_threshold"),
                     "command_topic" => format!("{set}near_threshold"),
-                    "min" => num(f64::from(*crate::thermostat::near::THRESHOLDS.start())),
-                    "max" => num(f64::from(*crate::thermostat::near::THRESHOLDS.end())),
+                    "min" => num(f64::from(*crate::thermostat::backplate::THRESHOLDS.start())),
+                    "max" => num(f64::from(*crate::thermostat::backplate::THRESHOLDS.end())),
                     "step" => num(1.0),
                     "mode" => "box",
                     "entity_category" => "config",

@@ -129,9 +129,10 @@ pub struct Device {
     /// screen wakes: live motion where nothing else lit it
     /// (thermostat/wake.rs). None where that is not read.
     pub backlight: Option<&'static str>,
-    /// Whether nestlocal reads the near PIR live, through the bptap.ko it
-    /// carries (thermostat/near.rs): the gen 2, whose kernel it is built for.
-    pub near_pir: bool,
+    /// Whether nestlocal reads the backplate's near and far PIRs and light
+    /// live, through the bptap.ko it carries (thermostat/backplate.rs): the
+    /// gen 2, whose kernel it is built for.
+    pub backplate_tap: bool,
 }
 
 impl Device {

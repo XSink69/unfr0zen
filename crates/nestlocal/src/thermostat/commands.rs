@@ -688,8 +688,8 @@ impl Bridge {
             "screen_brightness" => {
                 device(crate::nlclient::brightness::percent_change(crate::nlclient::brightness::parse_percent(arg)?))
             }
-            "near_threshold" if crate::device::current().near_pir => device(
-                fields! {crate::thermostat::near::NEAR_THRESHOLD => crate::thermostat::near::parse_threshold(arg)?},
+            "near_threshold" if crate::device::current().backplate_tap => device(
+                fields! {crate::thermostat::backplate::NEAR_THRESHOLD => crate::thermostat::backplate::parse_threshold(arg)?},
             ),
             "screen_brightness_auto" => {
                 let dev = self.store.get(&format!("device.{}", self.serial)).map(|o| o.value).unwrap_or_default();

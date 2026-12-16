@@ -16,7 +16,7 @@ back.
 
 nestlocal carries the module (`utils/build-firmware.sh` builds it into
 `build/j49/bptap.ko`), loads it at startup and reads `/dev/backplate-rx` for
-the near PIR (`crates/nestlocal/src/thermostat/near.rs`). Each device has one
+the near and far PIRs and the light (`crates/nestlocal/src/thermostat/backplate.rs`). Each device has one
 reader at a time, so `bplog` gets "Device or resource busy" while nestlocal
 runs; stop nestlocal first to record.
 
