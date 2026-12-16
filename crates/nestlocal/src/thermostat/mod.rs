@@ -7,6 +7,7 @@ pub(crate) mod hotwater;
 pub(crate) mod light;
 pub(crate) mod motion;
 pub(crate) mod naming;
+pub(crate) mod near;
 pub(crate) mod occupancy;
 pub(crate) mod opentherm;
 pub(crate) mod report;

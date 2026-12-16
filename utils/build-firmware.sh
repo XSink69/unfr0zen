@@ -30,7 +30,7 @@ if [ "$(uname -s)" = Darwin ]; then
     # paths stay valid on both sides; cargo keeps its downloads in .work.
     run() {
         docker run --rm -v "$root:$root" -w "$root" --user "$(id -u):$(id -g)" \
-            -e HOME=/tmp -e CARGO_HOME="$root/.work/cargo" -e JOBS -e NESTLOCAL_RADIO -e NESTLOCAL_RADIO_EM357 -e NESTLOCAL_ZBWAKE -e NESTLOCAL_TARGET_DIR "$image" "$@"
+            -e HOME=/tmp -e CARGO_HOME="$root/.work/cargo" -e JOBS -e NESTLOCAL_RADIO -e NESTLOCAL_RADIO_EM357 -e NESTLOCAL_ZBWAKE -e NESTLOCAL_BPTAP -e NESTLOCAL_TARGET_DIR "$image" "$@"
     }
 else
     build_tools="cargo cargo-zigbuild"
@@ -79,6 +79,7 @@ if [ "${1:-}" = nestlocal ]; then
     export NESTLOCAL_RADIO="$root/build/radio/radio.bin"
     export NESTLOCAL_RADIO_EM357="$root/build/radio-em357-zigbee/radio.bin"
     export NESTLOCAL_ZBWAKE="$root/build/zbwake"
+    export NESTLOCAL_BPTAP="$root/build/j49/bptap.ko"
     step zbwake sh platform/common/zbwake/build.sh build/zbwake
     [ ! -f build/j49/zbwake.ko ] || cp build/j49/zbwake.ko build/zbwake/j49.ko
     step nestlocal sh platform/common/radio/thread/nestlocal.sh
@@ -121,6 +122,13 @@ if command -v docker >/dev/null || [ -f build/j49/uImage ]; then
 else
     echo "Skipping the j49 kernel: it needs Docker; the app will set up no gen 2" >&2
 fi
+if command -v docker >/dev/null; then
+    echo "Building j49-bptap; log: .work/build-j49-bptap.log"
+    sh platform/j49/bptap/build.sh build/j49 >.work/build-j49-bptap.log 2>&1 || {
+        tail -n 40 .work/build-j49-bptap.log >&2
+        exit 1
+    }
+fi
 if command -v docker >/dev/null || [ -f build/diamond/uImage ]; then
     echo "Building diamond-kernel; log: .work/build-diamond-kernel.log"
     sh platform/j49/kernel.sh build/diamond diamond >.work/build-diamond-kernel.log 2>&1 || {
@@ -141,6 +149,8 @@ step zbwake sh platform/common/zbwake/build.sh build/zbwake
 # The j49's, built with its kernel, beside them for nestlocal to carry.
 [ ! -f build/j49/zbwake.ko ] || cp build/j49/zbwake.ko build/zbwake/j49.ko
 export NESTLOCAL_ZBWAKE="$root/build/zbwake"
+# The gen 2's backplate tap, built with its kernel, for nestlocal to carry.
+export NESTLOCAL_BPTAP="$root/build/j49/bptap.ko"
 step thread-source sh platform/common/radio/thread/fetch-openthread.sh
 step thread sh platform/common/radio/thread/build.sh
 cp build/thread/nestlocal build/nestlocal-armv7

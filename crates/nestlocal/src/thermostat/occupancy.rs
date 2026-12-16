@@ -35,6 +35,8 @@ pub const HOLD: i64 = 15 * 60;
 const MOTION: [&str; 2] = ["BufferedPassiveInfrared", "BufferedNearPir"];
 const PROXIMITY: &str = "BufferedProximity";
 const LIGHT: &str = "BufferedAmbientLightSensor";
+/// The near PIR's level change that is told of (level_moved).
+const LEVEL_STEP: u16 = 5;
 
 type Watcher = Box<dyn Fn() + Send + Sync>;
 
@@ -51,6 +53,11 @@ pub struct Seen {
     pub light: Option<u32>,
     /// Someone seen lit the screen, and it is still lit (wake.rs).
     pub live: bool,
+    /// Someone within reach of the near PIR, as of the last level (near.rs).
+    pub near: bool,
+    /// The near PIR's latest level, the peak of its hold (near.rs); none
+    /// while it is not read.
+    pub near_level: Option<u16>,
 }
 
 /// One line's reading, at its bucketTime (seconds since 1970).
@@ -69,6 +76,8 @@ pub struct Occupancy {
     light: Mutex<Option<(i64, u32)>>,
     /// Whether the screen is lit for someone seen (wake.rs).
     live: Mutex<bool>,
+    /// Near motion and the near PIR's level (near.rs).
+    near: Mutex<(bool, Option<u16>)>,
     /// Each buffer type's column names, from its schema line.
     columns: Mutex<HashMap<String, Vec<String>>>,
     /// What the watchers were last told.
@@ -91,6 +100,7 @@ impl Occupancy {
         let recent = |t: Option<i64>| t.is_some_and(|t| now - t < HOLD);
         let last_motion = *self.motion.lock().unwrap();
         let last_approach = *self.approach.lock().unwrap();
+        let (near, near_level) = *self.near.lock().unwrap();
         Seen {
             occupied: recent(last_motion),
             approached: recent(last_approach),
@@ -98,6 +108,8 @@ impl Occupancy {
             last_approach,
             light: self.light.lock().unwrap().map(|(_, reading)| reading),
             live: *self.live.lock().unwrap(),
+            near,
+            near_level,
         }
     }
 
@@ -132,6 +144,31 @@ impl Occupancy {
     /// no live motion.
     pub fn no_one_live(&self, now: i64) {
         *self.live.lock().unwrap() = false;
+        self.update(now);
+    }
+
+    /// The near PIR's level, at now (near.rs): whether someone is within
+    /// reach, and the level. Someone coming within reach is motion, so the
+    /// unit is occupied from now rather than once nlclient logs it.
+    pub fn near(&self, near: bool, level: u16, now: i64) {
+        let came = {
+            let mut shown = self.near.lock().unwrap();
+            let came = near && !shown.0;
+            *shown = (near, Some(level));
+            came
+        };
+        if came {
+            let mut motion = self.motion.lock().unwrap();
+            if motion.is_none_or(|m| now > m) {
+                *motion = Some(now);
+            }
+        }
+        self.update(now);
+    }
+
+    /// The near PIR is no longer read: no near motion, and no level.
+    pub fn near_lost(&self, now: i64) {
+        *self.near.lock().unwrap() = (false, None);
         self.update(now);
     }
 
@@ -172,7 +209,9 @@ impl Occupancy {
         let seen = self.seen_at(now);
         let changed = {
             let mut shown = self.shown.lock().unwrap();
-            let changed = Seen { light: shown.light, ..seen } != *shown || light_moved(shown.light, seen.light);
+            let changed = Seen { light: shown.light, near_level: shown.near_level, ..seen } != *shown
+                || light_moved(shown.light, seen.light)
+                || level_moved(shown.near_level, seen.near_level);
             if changed {
                 *shown = seen;
             }
@@ -201,6 +240,15 @@ pub fn measured_illuminance(lux: f64) -> u16 {
 pub fn light_moved(before: Option<u32>, after: Option<u32>) -> bool {
     match (before, after) {
         (Some(b), Some(a)) => b.abs_diff(a) * 10 >= b.max(a) && a != b,
+        (b, a) => b != a,
+    }
+}
+
+/// How far the near PIR's level must move to tell of: to or from none, or
+/// by LEVEL_STEP. It rests at 0 to 5 and climbs to tens for someone close.
+pub fn level_moved(before: Option<u16>, after: Option<u16>) -> bool {
+    match (before, after) {
+        (Some(b), Some(a)) => b.abs_diff(a) >= LEVEL_STEP,
         (b, a) => b != a,
     }
 }
@@ -414,6 +462,31 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 2, "the hold ran out");
         o.update(t + HOLD + 60);
         assert_eq!(calls.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn someone_near_is_motion_at_once_and_small_level_changes_are_not_told() {
+        let o = Occupancy::default();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let c = calls.clone();
+        o.on_change(move || {
+            c.fetch_add(1, Ordering::SeqCst);
+        });
+        let t = 1_794_271_245;
+        o.near(false, 3, t);
+        assert_eq!(calls.load(Ordering::SeqCst), 1, "the first level");
+        o.near(false, 5, t + 1);
+        assert_eq!(calls.load(Ordering::SeqCst), 1, "a level moving by less than the step");
+        o.near(true, 59, t + 2);
+        let seen = o.seen_at(t + 2);
+        assert!(seen.near && seen.occupied);
+        assert_eq!((seen.near_level, seen.last_motion), (Some(59), Some(t + 2)));
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        o.near(true, 59, t + 3);
+        assert_eq!(o.seen_at(t + 3).last_motion, Some(t + 2), "still near is not new motion");
+        o.near_lost(t + 4);
+        assert_eq!((o.seen_at(t + 4).near, o.seen_at(t + 4).near_level), (false, None));
+        assert_eq!(calls.load(Ordering::SeqCst), 3);
     }
 
     #[test]

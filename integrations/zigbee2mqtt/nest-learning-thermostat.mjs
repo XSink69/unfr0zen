@@ -78,6 +78,9 @@
 //   63  cooling band auto       Binary Output (as 62)
 //   64  live motion             Binary Input (gen 2): the screen lit for someone the unit saw, until it goes
 //                               dark again
+//   65  near motion             Binary Input (gen 2): the near PIR's level over 67 in the last 5 seconds
+//   66  near level              Analog Input (gen 2): the near PIR's level, the highest of the last 5 seconds
+//   67  near threshold          Analog Output (gen 2), 1-1000: the level that is near motion (default 15)
 //   101-240  paired sensors     each paired Nest Temperature Sensor, on 100 + its slot in the sensor
 //                               selection: Basic (its name as LocationDescription, its serial number),
 //                               Power Configuration's battery percentage and Temperature Measurement
@@ -163,8 +166,9 @@ const OUTPUTS = {
   fan_schedule_end: 9,
   screen_timeout: 40,
   screen_brightness: 42,
+  near_threshold: 67,
 };
-const INPUTS = { time_to_target: 5, filter_runtime: 6 };
+const INPUTS = { time_to_target: 5, filter_runtime: 6, near_level: 66 };
 const HOT_WATER_BOOST = 44;
 // Whole minutes, with zero stopping the boost.
 const HOT_WATER_BOOST_MAX_MINUTES = 120;
@@ -271,6 +275,7 @@ const STATES = {
   cool_stage_3: 39,
   approach: 59,
   live_motion: 64,
+  near_motion: 65,
 };
 // Label, Home Assistant metadata (a name beside a device class, which
 // Home Assistant would name it after otherwise), description.
@@ -300,6 +305,11 @@ const STATE_LABELS = {
     "Live motion",
     { deviceClass: "motion", name: "Live motion" },
     "The screen lit for someone the thermostat saw, until it goes dark again",
+  ],
+  near_motion: [
+    "Near motion",
+    { deviceClass: "motion", name: "Near motion" },
+    "Someone within reach of the thermostat: its near sensor's level over the near threshold",
   ],
   ...Object.fromEntries(
     Object.entries({
@@ -911,6 +921,9 @@ const nest = {
       }
       if (msg.endpoint.ID === INPUTS.filter_runtime) {
         return { filter_runtime: Math.round(value * 10) / 10 };
+      }
+      if (msg.endpoint.ID === INPUTS.near_level) {
+        return { near_level: Math.round(value) };
       }
     },
   },
@@ -1792,6 +1805,28 @@ const definition = {
           .withDescription("The screen's brightness; setting it turns screen_brightness_auto off"),
       );
     }
+    if (has(device, INPUTS.near_level)) {
+      result.push(
+        e
+          .numeric("near_level", ea.STATE)
+          .withLabel("Near level")
+          .withHomeAssistant({ icon: "mdi:motion-sensor" })
+          .withDescription("The near sensor's level, the highest of the last 5 seconds: 0-5 at rest"),
+      );
+    }
+    if (has(device, OUTPUTS.near_threshold)) {
+      result.push(
+        e
+          .numeric("near_threshold", ea.ALL)
+          .withLabel("Near threshold")
+          .withValueMin(1)
+          .withValueMax(1000)
+          .withValueStep(1)
+          .withCategory("config")
+          .withHomeAssistant({ icon: "mdi:motion-sensor" })
+          .withDescription("The near level above which it is near motion; lower is more sensitive (default 15)"),
+      );
+    }
     if (has(device, OUTPUTS.target_humidity)) {
       result.push(
         e
@@ -2194,7 +2229,7 @@ const definition = {
       }
     };
     for (const [name, id] of Object.entries(OUTPUTS)) {
-      if (name.startsWith("fan_schedule") || name.startsWith("screen_")) {
+      if (name.startsWith("fan_schedule") || name.startsWith("screen_") || name === "near_threshold") {
         await read(id, "genAnalogOutput");
       } else {
         await report(id, "genAnalogOutput", ["presentValue"]);

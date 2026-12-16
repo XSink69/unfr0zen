@@ -665,6 +665,11 @@ impl Bridge {
         if crate::device::current().backlight.is_some() {
             shown.insert("live_motion".into(), sensed.live.into());
         }
+        if crate::device::current().near_pir {
+            shown.insert("near_motion".into(), sensed.near.into());
+            shown.insert("near_level".into(), sensed.near_level.map_or(Value::Null, Value::from));
+            shown.insert("near_threshold".into(), crate::thermostat::near::threshold(dev).into());
+        }
         if crate::device::current().light {
             let lux = sensed.light.and_then(|reading| crate::thermostat::light::lux(dev, reading));
             shown.insert("illuminance".into(), lux.map_or(Value::Null, |lux| ((lux * 100.0).round() / 100.0).into()));

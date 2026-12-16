@@ -6,6 +6,9 @@
 //! Embeds the zbwake.ko builds (platform/common/zbwake/ and j49's kernel)
 //! found in the directory NESTLOCAL_ZBWAKE names, each distinct one per board. Without them,
 //! -zigbee cannot wake the sleeping unit.
+//!
+//! Embeds the gen 2's bptap.ko (platform/j49/bptap/), the file NESTLOCAL_BPTAP
+//! names. Without it, nestlocal reads no near PIR unless the module is loaded.
 
 use std::fmt::Write;
 
@@ -27,6 +30,16 @@ fn main() {
         };
         std::fs::write(out.join(name), image).unwrap();
     }
+
+    println!("cargo:rerun-if-env-changed=NESTLOCAL_BPTAP");
+    let bptap = match std::env::var("NESTLOCAL_BPTAP") {
+        Ok(path) if !path.is_empty() && std::path::Path::new(&path).exists() => {
+            println!("cargo:rerun-if-changed={path}");
+            std::fs::read(&path).unwrap_or_else(|e| panic!("NESTLOCAL_BPTAP {path}: {e}"))
+        }
+        _ => Vec::new(),
+    };
+    std::fs::write(out.join("bptap.ko"), bptap).unwrap();
 
     println!("cargo:rerun-if-env-changed=NESTLOCAL_ZBWAKE");
     let mut modules: Vec<(&str, Vec<u8>)> = Vec::new();

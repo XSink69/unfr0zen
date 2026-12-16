@@ -84,7 +84,7 @@ pub fn frame(kind: u16, payload: &[u8]) -> Vec<u8> {
 }
 
 /// CRC-16/XMODEM (polynomial 0x1021, starting at 0), libnlappcore's crc16_ccitt.
-fn crc16_xmodem(bytes: &[u8]) -> u16 {
+pub(crate) fn crc16_xmodem(bytes: &[u8]) -> u16 {
     bytes.iter().fold(0u16, |crc, &b| {
         (0..8).fold(crc ^ (u16::from(b) << 8), |c, _| if c & 0x8000 != 0 { (c << 1) ^ 0x1021 } else { c << 1 })
     })

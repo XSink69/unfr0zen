@@ -181,6 +181,9 @@ impl Bridge {
         if crate::device::current().light {
             sensor(&mut add, "illuminance", "Illuminance", "lx", "illuminance", Fields::new());
         }
+        if crate::device::current().near_pir {
+            sensor(&mut add, "near_level", "Near level", "", "", fields! {"icon" => "mdi:motion-sensor"});
+        }
         sensor(&mut add, "backplate_temperature", "Backplate temperature", "°C", "temperature", diag());
         if self.sensor.get().is_some() {
             sensor(&mut add, "external_temperature", "External temperature", "°C", "temperature", diag());
@@ -284,6 +287,9 @@ impl Bridge {
         }
         if crate::device::current().backlight.is_some() {
             binary("live_motion", "Live motion", "motion", Fields::new());
+        }
+        if crate::device::current().near_pir {
+            binary("near_motion", "Near motion", "motion", Fields::new());
         }
         binary("external_power", "External power", "plug", fields! {"entity_category" => "diagnostic"});
         binary("preconditioning_active", "Early-On active", "", fields! {"icon" => "mdi:clock-fast"});
@@ -626,6 +632,23 @@ impl Bridge {
             },
         );
         sw(&mut add, "screen_brightness_auto", "Screen brightness auto", "mdi:brightness-auto");
+        if crate::device::current().near_pir {
+            add(
+                "number",
+                "near_threshold",
+                "Near threshold",
+                fields! {
+                    "value_template" => tmpl("near_threshold"),
+                    "command_topic" => format!("{set}near_threshold"),
+                    "min" => num(f64::from(*crate::thermostat::near::THRESHOLDS.start())),
+                    "max" => num(f64::from(*crate::thermostat::near::THRESHOLDS.end())),
+                    "step" => num(1.0),
+                    "mode" => "box",
+                    "entity_category" => "config",
+                    "icon" => "mdi:motion-sensor",
+                },
+            );
+        }
         // The maintenance band, where the setup set nlclient up to take it:
         // each side's band, and whether it is the unit's own.
         if self.band.offered() {

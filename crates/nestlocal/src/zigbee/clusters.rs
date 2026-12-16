@@ -202,6 +202,11 @@ const LIGHT_ENDPOINT: u8 = 58;
 const APPROACH_ENDPOINT: u8 = 59;
 /// Live motion (thermostat/wake.rs), where the backlight is read.
 const LIVE_MOTION_ENDPOINT: u8 = 64;
+/// The near PIR, live (thermostat/near.rs): near motion, its level, and the
+/// threshold the level must pass.
+const NEAR_MOTION_ENDPOINT: u8 = 65;
+const NEAR_LEVEL_ENDPOINT: u8 = 66;
+const NEAR_THRESHOLD_ENDPOINT: u8 = 67;
 const HEAT_BAND_ENDPOINT: u8 = 60;
 const COOL_BAND_ENDPOINT: u8 = 62;
 /// The paired sensor in slot N of the sensor selection is on endpoint
@@ -519,6 +524,15 @@ impl Nest {
         }
         if crate::device::current().backlight.is_some() {
             endpoints.push(Endpoint { id: LIVE_MOTION_ENDPOINT, device: SIMPLE_SENSOR, clusters: vec![BINARY_INPUT] });
+        }
+        if crate::device::current().near_pir {
+            endpoints.push(Endpoint { id: NEAR_MOTION_ENDPOINT, device: SIMPLE_SENSOR, clusters: vec![BINARY_INPUT] });
+            endpoints.push(Endpoint { id: NEAR_LEVEL_ENDPOINT, device: SIMPLE_SENSOR, clusters: vec![ANALOG_INPUT] });
+            endpoints.push(Endpoint {
+                id: NEAR_THRESHOLD_ENDPOINT,
+                device: LEVEL_CONTROLLABLE_OUTPUT,
+                clusters: vec![ANALOG_OUTPUT],
+            });
         }
         Nest {
             bridge,
@@ -1036,6 +1050,11 @@ impl Nest {
                     crate::thermostat::commands::HEAT_PUMP_BALANCE.iter().position(|l| *l == level).unwrap_or(0);
                 ("Heat Pump Balance", NO_UNITS, 0.0, 3.0, index as f64)
             }
+            NEAR_THRESHOLD_ENDPOINT => {
+                let range = crate::thermostat::near::THRESHOLDS;
+                let threshold = crate::thermostat::near::threshold(&dev);
+                ("Near threshold", NO_UNITS, *range.start() as f32, *range.end() as f32, f64::from(threshold))
+            }
             _ => ("Target humidity", PERCENT, 10.0, 60.0, number(dev.get("target_humidity")).unwrap_or(35.0)),
         };
         Some(match attribute {
@@ -1046,7 +1065,10 @@ impl Nest {
             0x006A
                 if matches!(
                     endpoint,
-                    HOLD_DURATION_ENDPOINT | HOT_WATER_BOOST_ENDPOINT | HEAT_PUMP_BALANCE_ENDPOINT
+                    HOLD_DURATION_ENDPOINT
+                        | HOT_WATER_BOOST_ENDPOINT
+                        | HEAT_PUMP_BALANCE_ENDPOINT
+                        | NEAR_THRESHOLD_ENDPOINT
                 ) =>
             {
                 Value::F32(1.0)
@@ -1088,6 +1110,13 @@ impl Nest {
                 let name =
                     if endpoint == FAN_SCHEDULE_START_ENDPOINT { "fan_schedule_start" } else { "fan_schedule_end" };
                 self.apply(name, &(v.round() as i64).to_string())
+            }
+            (0x0055, Value::F32(v)) if endpoint == NEAR_THRESHOLD_ENDPOINT => {
+                if v.fract() == 0.0 && v >= 0.0 {
+                    self.apply("near_threshold", &(v as u32).to_string())
+                } else {
+                    status::INVALID_VALUE
+                }
             }
             (0x0055, Value::F32(v)) if endpoint == SCREEN_TIMEOUT_ENDPOINT => {
                 self.apply("screen_timeout", &(v.round() as i64).to_string())
@@ -1145,6 +1174,9 @@ impl Nest {
                 let left = number(view.dev.get("time_to_target")).map_or(0.0, |t| (t - now).max(0.0).round());
                 ("Time to temperature", SECONDS, left)
             }
+            NEAR_LEVEL_ENDPOINT => {
+                ("Near level", NO_UNITS, f64::from(self.bridge.occupancy.seen().near_level.unwrap_or(0)))
+            }
             _ => (
                 "Filter runtime",
                 HOURS,
@@ -1168,6 +1200,9 @@ impl Nest {
         }
         if endpoint == LIVE_MOTION_ENDPOINT {
             return Some(("Live motion", self.bridge.occupancy.seen().live));
+        }
+        if endpoint == NEAR_MOTION_ENDPOINT {
+            return Some(("Near motion", self.bridge.occupancy.seen().near));
         }
         let v = self.view();
         if let Some(&(key, _, name, _)) = endpoint.checked_sub(STAGE_ENDPOINTS).and_then(|i| stages().nth(i as usize)) {

@@ -14,4 +14,5 @@ pub static DEVICE: Device = Device {
     light: false,
     proximity: true,
     backlight: None,
+    near_pir: false,
 };

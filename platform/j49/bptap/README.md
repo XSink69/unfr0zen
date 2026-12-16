@@ -11,13 +11,19 @@ changing it, and `bplog` prints the copied frames:
 
 The module needs no kprobes: it holds the tty open and points that one tty
 at copies of its line discipline's `receive_buf` and its driver's `write`
-that copy the bytes and call the originals. Nothing loads it at boot;
-`rmmod bptap` puts the originals back.
+that copy the bytes and call the originals. `rmmod bptap` puts the originals
+back.
+
+nestlocal carries the module (`utils/build-firmware.sh` builds it into
+`build/j49/bptap.ko`), loads it at startup and reads `/dev/backplate-rx` for
+the near PIR (`crates/nestlocal/src/thermostat/near.rs`). Each device has one
+reader at a time, so `bplog` gets "Device or resource busy" while nestlocal
+runs; stop nestlocal first to record.
 
 ## Build
 
 On the build machine, as your own user, after `utils/build-firmware.sh`
-has built the j49 kernel:
+has built the j49 kernel (`bplog` needs zig):
 
 ```sh
 platform/j49/bptap/build.sh build/bptap

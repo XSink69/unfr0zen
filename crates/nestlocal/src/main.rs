@@ -380,6 +380,9 @@ async fn run(config: flags::Config) {
         if let Some(backlight) = device::current().backlight {
             thermostat::wake::watch(bridge.occupancy.clone(), backlight);
         }
+        if device::current().near_pir {
+            thermostat::near::watch(bridge.occupancy.clone(), bridge.store.clone(), bridge.serial.clone());
+        }
         brightness::watch(bridge.brightness.clone());
         if config.maintenance_band {
             bridge.band.offer();

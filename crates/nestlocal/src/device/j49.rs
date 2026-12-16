@@ -33,4 +33,5 @@ pub static DEVICE: Device = Device {
     light: false,
     proximity: false,
     backlight: Some("/sys/class/backlight/3-0036/actual_brightness"),
+    near_pir: true,
 };
